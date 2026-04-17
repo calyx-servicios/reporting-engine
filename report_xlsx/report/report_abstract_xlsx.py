@@ -6,6 +6,7 @@ import re
 from io import BytesIO
 
 from odoo import models
+import os
 
 _logger = logging.getLogger(__name__)
 
@@ -99,13 +100,31 @@ class ReportXlsxAbstract(models.AbstractModel):
         return f"{f'{s_before}'}#,##0.{'0' * currency.decimal_places}{f'{s_after}'}"
 
     def create_xlsx_report(self, docids, data):
-        objs = self._get_objs_for_report(docids, data)
-        file_data = BytesIO()
-        workbook = xlsxwriter.Workbook(file_data, self.get_workbook_options())
-        self.generate_xlsx_report(workbook, data, objs)
-        workbook.close()
-        file_data.seek(0)
-        return file_data.read(), "xlsx"
+        xlsx_report_path = self.env.context.get("create_xlsx_report", False)
+        if xlsx_report_path:
+            objs = self._get_objs_for_report(docids, data)
+            output_path = xlsx_report_path
+            tmp_path = output_path + ".tmp"
+            workbook = xlsxwriter.Workbook(
+                tmp_path,
+                {**self.get_workbook_options(), "constant_memory": True}
+            )
+            try:
+                self.generate_xlsx_report(workbook, data, objs)
+            finally:
+                workbook.close()
+            os.replace(tmp_path, output_path)
+            return None, "xlsx"
+        else:
+            objs = self._get_objs_for_report(docids, data)
+            file_data = BytesIO()
+            workbook = xlsxwriter.Workbook(file_data, self.get_workbook_options())
+            try:
+                self.generate_xlsx_report(workbook, data, objs)
+            finally:
+                workbook.close()
+            file_data.seek(0)
+            return file_data.read(), "xlsx"
 
     def get_workbook_options(self):
         """
